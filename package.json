@@ -3,11 +3,11 @@
   "version": "0.2.0",
   "private": true,
   "dependencies": {
-    "@aws-amplify/ui-react": "^5.0.2",
+    "@aws-amplify/ui-react": "^6.15.2",
     "@babel/plugin-proposal-private-property-in-object": "^7.21.11",
     "@cloudscape-design/components": "^3.0.316",
     "@cloudscape-design/global-styles": "^1.0.10",
-    "aws-amplify": "^5.3.1",
+    "aws-amplify": "^6.16.3",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.13.0",
