@@ -1,5 +1,5 @@
-import React, {useState, useRef} from 'react';
-import {useLocation, useNavigate} from 'react-router-dom';
+import React, {useState, useRef, useEffect} from 'react';
+import {useLocation, useNavigate, Routes, Route} from 'react-router-dom';
 import '@aws-amplify/ui-react/styles.css';
 import './App.css';
 import {
@@ -15,16 +15,23 @@ import {
     FormField,
     TokenGroup,
     Container,
-    TopNavigation
+    TopNavigation,
+    Input,
+    Form,
+    Table,
+    Box,
+    StatusIndicator
 } from "@cloudscape-design/components";
 import { Amplify } from 'aws-amplify';
-import { uploadData } from 'aws-amplify/storage';
-import { signOut, getCurrentUser } from 'aws-amplify/auth';
+import { uploadData, list, remove } from 'aws-amplify/storage';
+import { signOut, fetchAuthSession } from 'aws-amplify/auth';
 import { Authenticator, useAuthenticator } from '@aws-amplify/ui-react';
 
 import outputs from '../amplify_outputs.json';
 
 Amplify.configure(outputs);
+
+const ADMIN_API_URL = (outputs as any)?.custom?.adminApiUrl || '';
 
 const appLayoutLabels = {
     navigation: 'Side navigation',
@@ -36,7 +43,7 @@ const appLayoutLabels = {
     toolsClose: 'Close help panel'
 };
 
-const ServiceNavigation = () => {
+const ServiceNavigation = ({ isAdmin }) => {
     const location = useLocation();
     let navigate = useNavigate();
 
@@ -47,21 +54,24 @@ const ServiceNavigation = () => {
         }
     }
 
+    const items = [
+        {type: "link", text: "Upload", href: "/"},
+        ...(isAdmin ? [{type: "link", text: "Admin", href: "/admin"}] : []),
+        {type: "divider"},
+        {
+            type: "link",
+            text: "AWS Solutions Architect",
+            href: "https://workshops.aws",
+            external: true
+        }
+    ];
+
     return (
         <SideNavigation
             activeHref={location.pathname}
             header={{href: "/", text: "S3 Object Uploader"}}
             onFollow={onFollowHandler}
-            items={[
-                {type: "link", text: "Upload", href: "/"},
-                {type: "divider"},
-                {
-                    type: "link",
-                    text: "AWS Solutions Architect",
-                    href: "https://workshops.aws",
-                    external: true
-                }
-            ]}
+            items={items}
         />
     );
 }
@@ -242,9 +252,188 @@ const Content = () => {
     );
 };
 
+const AdminContent = () => {
+    const [users, setUsers] = useState([]);
+    const [files, setFiles] = useState([]);
+    const [newEmail, setNewEmail] = useState('');
+    const [newName, setNewName] = useState('');
+    const [createError, setCreateError] = useState('');
+    const [createSuccess, setCreateSuccess] = useState('');
+    const [loadingUsers, setLoadingUsers] = useState(false);
+    const [loadingFiles, setLoadingFiles] = useState(false);
+    const [creating, setCreating] = useState(false);
+
+    const loadFiles = async () => {
+        setLoadingFiles(true);
+        try {
+            // List all files under protected/ prefix (admin access)
+            const result = await list({
+                prefix: 'protected/',
+                options: { accessLevel: 'guest' }
+            });
+            setFiles(result.items || []);
+        } catch (err) {
+            console.error('Error listing files:', err);
+        } finally {
+            setLoadingFiles(false);
+        }
+    };
+
+    const handleDeleteFile = async (key) => {
+        try {
+            await remove({ key, options: { accessLevel: 'guest' } });
+            setFiles(files.filter(f => f.key !== key));
+        } catch (err) {
+            console.error('Error deleting file:', err);
+        }
+    };
+
+    const handleCreateUser = async (e) => {
+        e.preventDefault();
+        if (!newEmail || !newName) return;
+        setCreating(true);
+        setCreateError('');
+        setCreateSuccess('');
+        try {
+            const session = await fetchAuthSession();
+            const token = session.tokens?.idToken?.toString();
+            const response = await fetch(`${ADMIN_API_URL}api/admin/create-user`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': token
+                },
+                body: JSON.stringify({ email: newEmail, name: newName })
+            });
+            if (!response.ok) throw new Error(await response.text());
+            setCreateSuccess(`User ${newEmail} created. They will receive a temporary password via email.`);
+            setNewEmail('');
+            setNewName('');
+        } catch (err) {
+            setCreateError(err.message || 'Failed to create user');
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    useEffect(() => {
+        loadFiles();
+    }, []);
+
+    return (
+        <ContentLayout
+            header={
+                <Header variant="h1" description="Manage users and files">
+                    Admin Panel
+                </Header>
+            }
+        >
+            <SpaceBetween size="l">
+                {/* Create User */}
+                <Container header={<Header variant="h2">Create User</Header>}>
+                    <Form
+                        actions={
+                            <Button variant="primary" onClick={handleCreateUser} loading={creating}>
+                                Create User
+                            </Button>
+                        }
+                    >
+                        <SpaceBetween size="m">
+                            {createError && (
+                                <Alert type="error" dismissible onDismiss={() => setCreateError('')}>
+                                    {createError}
+                                </Alert>
+                            )}
+                            {createSuccess && (
+                                <Alert type="success" dismissible onDismiss={() => setCreateSuccess('')}>
+                                    {createSuccess}
+                                </Alert>
+                            )}
+                            <FormField label="Full Name">
+                                <Input
+                                    value={newName}
+                                    onChange={({detail}) => setNewName(detail.value)}
+                                    placeholder="[name]"
+                                />
+                            </FormField>
+                            <FormField label="Email Address">
+                                <Input
+                                    value={newEmail}
+                                    onChange={({detail}) => setNewEmail(detail.value)}
+                                    placeholder="[email]"
+                                    type="email"
+                                />
+                            </FormField>
+                        </SpaceBetween>
+                    </Form>
+                </Container>
+
+                {/* All Files */}
+                <Container
+                    header={
+                        <Header
+                            variant="h2"
+                            actions={<Button onClick={loadFiles} loading={loadingFiles}>Refresh</Button>}
+                        >
+                            All Uploaded Files
+                        </Header>
+                    }
+                >
+                    <Table
+                        loading={loadingFiles}
+                        items={files}
+                        columnDefinitions={[
+                            {
+                                id: 'key',
+                                header: 'File Path',
+                                cell: item => item.key
+                            },
+                            {
+                                id: 'size',
+                                header: 'Size',
+                                cell: item => formatBytes(item.size || 0)
+                            },
+                            {
+                                id: 'lastModified',
+                                header: 'Last Modified',
+                                cell: item => item.lastModified ? new Date(item.lastModified).toLocaleString() : '-'
+                            },
+                            {
+                                id: 'actions',
+                                header: 'Actions',
+                                cell: item => (
+                                    <Button
+                                        variant="link"
+                                        onClick={() => handleDeleteFile(item.key)}
+                                    >
+                                        Delete
+                                    </Button>
+                                )
+                            }
+                        ]}
+                        empty={
+                            <Box textAlign="center" color="inherit">
+                                <b>No files found</b>
+                            </Box>
+                        }
+                    />
+                </Container>
+            </SpaceBetween>
+        </ContentLayout>
+    );
+};
+
 function AppContent() {
     const { user } = useAuthenticator((context) => [context.user]);
     const [navigationOpen, setNavigationOpen] = useState(false);
+    const [isAdmin, setIsAdmin] = useState(false);
+
+    useEffect(() => {
+        fetchAuthSession().then(session => {
+            const groups = session.tokens?.idToken?.payload?.['cognito:groups'] || [];
+            setIsAdmin(groups.includes('admin'));
+        });
+    }, [user]);
 
     const navbarItemClick = e => {
         if (e.detail.id === 'signout') {
@@ -304,9 +493,14 @@ function AppContent() {
                 />
             </div>
             <AppLayout
-                content={<Content/>}
+                content={
+                    <Routes>
+                        <Route path="/" element={<Content/>} />
+                        {isAdmin && <Route path="/admin" element={<AdminContent/>} />}
+                    </Routes>
+                }
                 headerSelector='#navbar'
-                navigation={<ServiceNavigation/>}
+                navigation={<ServiceNavigation isAdmin={isAdmin}/>}
                 navigationOpen={navigationOpen}
                 onNavigationChange={({detail}) => setNavigationOpen(detail.open)}
                 ariaLabels={appLayoutLabels}
