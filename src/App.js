@@ -22,9 +22,9 @@ import { uploadData } from 'aws-amplify/storage';
 import { signOut, getCurrentUser } from 'aws-amplify/auth';
 import { Authenticator, useAuthenticator } from '@aws-amplify/ui-react';
 
-import awsconfig from './aws-exports';
+import outputs from '../amplify_outputs.json';
 
-Amplify.configure(awsconfig);
+Amplify.configure(outputs);
 
 const appLayoutLabels = {
     navigation: 'Side navigation',
